@@ -7,6 +7,9 @@ import { JsxEmit, ScriptTarget } from 'typescript';
 import { parse, parseForESLint } from '../../src/parser.js';
 import { FIXTURES_DIR } from '../test-utils/test-utils.js';
 
+// a parsed empty file, for mocked parse results that need a real AST
+const emptyProgram = parse('');
+
 describe('parser', () => {
   afterEach(() => {
     vi.clearAllMocks();
@@ -194,7 +197,7 @@ describe('parser', () => {
         typescriptESTree,
         'parseAndGenerateServices',
       ).mockReturnValueOnce({
-        ast: {},
+        ast: emptyProgram,
         services: {
           program: {
             getCompilerOptions: () => ({ target }),
@@ -231,7 +234,7 @@ describe('parser', () => {
         typescriptESTree,
         'parseAndGenerateServices',
       ).mockReturnValueOnce({
-        ast: {},
+        ast: emptyProgram,
         services: {
           program: {
             // Explicitly not setting a target so that the default is used
@@ -294,7 +297,7 @@ describe('parser', () => {
         typescriptESTree,
         'parseAndGenerateServices',
       ).mockReturnValueOnce({
-        ast: {},
+        ast: emptyProgram,
         services: {
           program: {
             getCompilerOptions: () => compilerOptions,
@@ -310,6 +313,88 @@ describe('parser', () => {
       );
     },
   );
+
+  it.for([
+    [
+      'the `@jsx` and `@jsxFrag` pragmas',
+      '/* @jsx h */\n/* @jsxFrag Fragment */\n<></>;',
+      'Foo',
+      'h',
+      'Fragment',
+    ],
+    [
+      'pragmas with qualified names in a JSDoc comment',
+      '/**\n * @jsx preact.h\n * @jsxFrag preact.Fragment\n */\n<></>;',
+      'Foo',
+      'preact',
+      'preact',
+    ],
+    ['only the `@jsx` pragma', '/* @jsx h */\n<></>;', 'Foo', 'h', 'Bar'],
+    [
+      'only the `@jsxFrag` pragma',
+      '/* @jsxFrag Fragment */\n<></>;',
+      'Foo',
+      'Foo',
+      'Fragment',
+    ],
+    [
+      'pragmas after the first token',
+      'const a = 1;\n/* @jsx h */\n/* @jsxFrag Fragment */',
+      'Foo',
+      'Foo',
+      'Bar',
+    ],
+    [
+      'pragmas in line comments',
+      '// @jsx h\n// @jsxFrag Fragment\n<></>;',
+      'Foo',
+      'Foo',
+      'Bar',
+    ],
+    [
+      'pragmas with the automatic JSX runtime',
+      '/* @jsx h */\n/* @jsxFrag Fragment */\n<></>;',
+      null,
+      null,
+      'Bar',
+    ],
+  ] as const)(
+    'calls analyze() with the factories from %s',
+    ([, code, providedJsxPragma, jsxPragma, jsxFragmentName], { expect }) => {
+      const spy = vi.spyOn(scopeManager, 'analyze');
+
+      parseForESLint(code, {
+        ecmaFeatures: { jsx: true },
+        jsxFragmentName: 'Bar',
+        jsxPragma: providedJsxPragma,
+      });
+
+      expect(spy).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        expect.objectContaining({ jsxFragmentName, jsxPragma }),
+      );
+    },
+  );
+
+  it('references the factories named by `@jsx` and `@jsxFrag` pragmas', () => {
+    const code = `/** @jsx h */
+/** @jsxFrag Fragment */
+import { Fragment, h } from 'preact';
+export const element = <></>;
+`;
+
+    const { scopeManager: manager } = parseForESLint(code, {
+      ecmaFeatures: { jsx: true },
+      sourceType: 'module',
+    });
+
+    const references = (name: string) =>
+      manager.scopes
+        .flatMap(scope => scope.variables)
+        .find(variable => variable.name === name)?.references;
+    expect(references('h')).toHaveLength(1);
+    expect(references('Fragment')).toHaveLength(1);
+  });
 
   it('calls analyze() with the provided analyze options when analyze options are provided', () => {
     const code = 'const valid = true;';

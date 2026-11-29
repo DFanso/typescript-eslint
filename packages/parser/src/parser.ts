@@ -12,6 +12,7 @@ import type { VisitorKeys } from '@typescript-eslint/visitor-keys';
 import type * as ts from 'typescript';
 
 import { analyze } from '@typescript-eslint/scope-manager';
+import { AST_TOKEN_TYPES } from '@typescript-eslint/types';
 import {
   parseAndGenerateServices,
   typescriptVersionIsAtLeast,
@@ -33,6 +34,40 @@ interface ParseForESLintResult {
   scopeManager: ScopeManager;
   services: ParserServices;
   visitorKeys: VisitorKeys;
+}
+
+/**
+ * Reads the `@jsx` and `@jsxFrag` pragmas that set a file's JSX factories,
+ * returning the name each factory is referenced by (`h` for `preact.h`).
+ *
+ * This matches how TypeScript reads them: only from block comments before the
+ * first token, with the first occurrence of each pragma taking effect.
+ */
+function getJsxPragmas(ast: ESLintProgram): {
+  jsx?: string;
+  jsxfrag?: string;
+} {
+  const pragmas: { jsx?: string; jsxfrag?: string } = {};
+  const firstTokenStart =
+    ast.tokens.length > 0 ? ast.tokens[0].range[0] : Infinity;
+
+  for (const comment of ast.comments) {
+    if (comment.range[0] >= firstTokenStart) {
+      break;
+    }
+    if (comment.type !== AST_TOKEN_TYPES.Block) {
+      continue;
+    }
+    for (const [, name, args] of comment.value.matchAll(/@(\S+)(.*)/g)) {
+      const pragma = name.toLowerCase();
+      const factory = args.trim().split(/\s+/)[0];
+      if ((pragma === 'jsx' || pragma === 'jsxfrag') && factory) {
+        pragmas[pragma] ??= factory.split('.')[0];
+      }
+    }
+  }
+
+  return pragmas;
 }
 
 function validateBoolean(
@@ -198,6 +233,24 @@ export function parseForESLint(
       analyzeOptions.jsxFragmentName = fragFactory;
       log(
         'Resolved jsxFragmentName from program: %s',
+        analyzeOptions.jsxFragmentName,
+      );
+    }
+  }
+
+  // like TypeScript, `@jsx` and `@jsxFrag` pragmas override the configured
+  // factories for this file, but not when the automatic JSX runtime is in use
+  // eslint-disable-next-line eqeqeq, @typescript-eslint/internal/eqeq-nullish -- `null` means the automatic JSX runtime, while `undefined` means not configured
+  if (analyzeOptions.jsxPragma !== null) {
+    const pragmas = getJsxPragmas(ast);
+    if (pragmas.jsx != null) {
+      analyzeOptions.jsxPragma = pragmas.jsx;
+      log('Resolved jsxPragma from pragma: %s', analyzeOptions.jsxPragma);
+    }
+    if (pragmas.jsxfrag != null) {
+      analyzeOptions.jsxFragmentName = pragmas.jsxfrag;
+      log(
+        'Resolved jsxFragmentName from pragma: %s',
         analyzeOptions.jsxFragmentName,
       );
     }

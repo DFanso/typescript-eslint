@@ -189,6 +189,7 @@ If `null`, assumes transpilation will always use a member of the configured `jsx
 This should not be a member expression - just the root identifier (i.e. use `"h"` instead of `"h.Fragment"`).
 
 If you provide `parserOptions.project`, you do not need to set this, as it will be automatically detected from the compiler.
+Unless `jsxPragma` is `null`, a file can override it with a `/* @jsxFrag h.Fragment */` pragma comment at the top of the file, as with TypeScript.
 
 ### `jsxPragma`
 
@@ -201,6 +202,7 @@ This should not be a member expression - just the root identifier (i.e. use `"Re
 
 If you provide `parserOptions.project`, you do not need to set this, as it will be automatically detected from the compiler.
 When the compiler's `jsx` option is `react-jsx` or `react-jsxdev`, it is detected as `null`.
+Unless it is `null`, a file can override it with a `/* @jsx h */` pragma comment at the top of the file, as with TypeScript.
 
 ### `lib`
 
